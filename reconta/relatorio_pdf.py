@@ -25,13 +25,15 @@ SUAVE, LINHA, CLARO, TINTA = "#5b6872", "#c3ccd2", "#eef2f5", "#1d2730"
 class Pdf:
     """Tem as mesmas peças de Html e Markdown."""
 
+    tem_figura = True
+
     def __init__(self, inv):
         self.nome, self.pecas = arq.cortar(inv.nome), []
         self.titulos, self.paginas = [], 0
 
     def __getattr__(self, peca):
         """Guarda capa, titulo, paragrafo… para desenhar no fim."""
-        if peca not in ("capa", "titulo", "paragrafo", "contas", "tabela", "achado", "codigo"):
+        if peca not in ("capa", "titulo", "paragrafo", "contas", "tabela", "achado", "codigo", "figura"):
             raise AttributeError(peca)
         return lambda *a, **k: self.pecas.append((getattr(self, f"_{peca}"), a, k))
 
@@ -257,3 +259,17 @@ class Pdf:
             self._escrever(x, MARGEM + FOLGA, self.y + 1)
             self.y += alt
         self.y += 12
+
+    def _figura(self, imagem_png, descricao):
+        """Uma imagem na largura útil. Se não couber no resto da página, vai inteira para a próxima."""
+        imagem = cairo.ImageSurface.create_from_png(io.BytesIO(imagem_png))
+        larg, alt = imagem.get_width(), imagem.get_height()
+        escala = min(UTIL / larg, (ALT - TOPO - FUNDO) / alt)
+        self._caber(alt * escala)
+        self.c.save()
+        self.c.translate(MARGEM + (UTIL - larg * escala) / 2, self.y)
+        self.c.scale(escala, escala)
+        self.c.set_source_surface(imagem, 0, 0)
+        self.c.paint()
+        self.c.restore()
+        self.y += alt * escala + 9

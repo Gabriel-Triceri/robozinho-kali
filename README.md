@@ -1,4 +1,4 @@
-# Reconta, versão 0.23
+# Reconta, versão 0.24
 
 [![Testes](https://github.com/Gabriel-Triceri/reconta/actions/workflows/testes.yml/badge.svg)](https://github.com/Gabriel-Triceri/reconta/actions/workflows/testes.yml)
 
@@ -78,12 +78,16 @@ O que ele mostra:
   - capa, resumo executivo, escopo e limitações
   - tabela de achados com severidade sugerida, que não é uma nota CVSS
   - cada achado com risco, evidência, recomendação e códigos CWE e WSTG, quando há um que sirva
+  - aviso, antes de salvar, dos programas com falhas ainda não consultadas
   - anexos com linha do tempo, máquinas da rede, portas, o que falta testar e os resultados completos
 - **Comparar dois scans:** escolha um scan de antes e um de depois. O Reconta mostra máquinas novas, portas que abriram ou fecharam e versões que mudaram. Se os dois scans não testaram as mesmas coisas, ele avisa e mostra o comando para refazer igual, em vez de adivinhar
 - **Conferir de novo:** abra um relatório salvo e rode os mesmos comandos. O Reconta mostra o que ainda aparece, o que não aparece mais e o que falta conferir. Ele só conclui quando o comando é igual e a máquina respondeu. Abra só relatórios seus ou de alguém de confiança: o arquivo sugere comandos
 - **Cabeçalhos do site:** com o resultado do `curl -I`, mostra versões, proteções que faltam e para que serve cada cookie, sem mostrar o valor dele
 - **Código-fonte:** aponta senha em comentário, login sem HTTPS, versões, caminhos esquecidos e scripts de outros sites, com a linha de cada um. São sinais, e não provas
 - **Rede interna:** mostra os nomes, as pastas compartilhadas e o que cada máquina conta sem senha, e como fechar isso. Dos usuários, mostra só a quantidade
+- **Mapa da rede:** com duas máquinas ou mais, a aba **Mapa** desenha a rede: endereço, nome, tipo provável e portas de cada máquina. **Ver grande** abre uma janela, com modo apresentação. Dá para salvar a imagem, com ou sem os IPs, e o mapa entra no relatório em PDF e HTML. As linhas dizem só que as máquinas estão na mesma faixa de endereços, e não mostram cabos
+- **O que já foi visto e o que falta:** no mapa, o anel verde mostra quanto de cada máquina já foi testado, e o Reconta sugere o próximo comando. Só conta o que você mostrou a ele. O que foi feito fora pode ser marcado à mão
+- **Pedir ajuda:** escreve o resultado sem endereços nem nomes, para você mandar a um colega
 - **Ver por serviço:** com duas máquinas ou mais, a aba **Portas** mostra cada serviço, como SMB ou SSH, e em quais máquinas ele está aberto. Traz também um comando para ver a versão em todas
 - **Tipo provável da máquina:** servidor, computador Windows, impressora, roteador ou câmera, sempre com o motivo
 - **Limite de acesso:** quando o site responde 429, explica e sugere ir mais devagar
@@ -175,6 +179,10 @@ Se a IA citar um trecho do manual, o Reconta confere se ele existe mesmo na ajud
 | `pagina.py` | Lê o código-fonte de uma página salva |
 | `montador.py` | Monta comandos a partir do alvo, do objetivo e da velocidade |
 | `investigacao.py`, `relatorio_arquivo.py`, `relatorio_pdf.py` | Itens, severidades e provas de uma investigação, o conteúdo do relatório e o desenho do PDF |
+| `mapa_rede.py`, `desenho_mapa.py` | Monta e desenha o mapa da rede |
+| `painel_mapa.py`, `janela_mapa.py` | Aba Mapa e janela grande |
+| `progresso.py` | Diz o que já foi visto de cada máquina e o que falta |
+| `anonimo.py`, `painel_ajuda.py` | Texto sem endereços nem nomes, para pedir ajuda |
 | `por_servico.py`, `painel_portas.py` | Portas por máquina ou por serviço |
 | `alvo_fixo.py`, `painel_alvo.py` | A máquina que você está estudando e o aviso de alvo diferente |
 | `comando_nmap.py` | Entende o comando gravado em um scan: opções, alvos e portas testadas |
@@ -219,4 +227,4 @@ Uso gratuito para fins **não comerciais**, pela [PolyForm Strict License 1.0.0]
 - **Pode:** usar para estudo, pesquisa e projetos pessoais, e em escolas, universidades e órgãos públicos.
 - **Não pode:** vender, usar comercialmente, modificar ou redistribuir. Para compartilhar, envie o link deste repositório.
 
-O texto em inglês de `LICENSE.md` é o que vale. Para outros usos, fale com o autor.
+O texto em inglês de `LICENSE.md` é o que vale. **Quer usar em um trabalho pago?** Abra uma *issue* neste repositório e conte como pretende usar. O autor responde caso a caso, e só vale com autorização por escrito.

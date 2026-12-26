@@ -52,10 +52,13 @@ def _estado(estado):
 
 
 class Memoria:
-    """Guarda os dois últimos resultados diferentes de cada máquina."""
+    """Guarda os dois últimos resultados diferentes de cada máquina e protocolo.
+
+    Um scan de UDP não diz nada sobre as portas TCP, por isso cada protocolo só é comparado com ele mesmo.
+    """
 
     def __init__(self):
-        self.maquinas = {}
+        self.maquinas = {}  # {(ip, protocolo): [(data, texto, portas)]}
 
     def registrar(self, texto, alvo=None):
         """Guarda um resultado e devolve um bloco com o que mudou, ou None se não há com o que comparar."""
@@ -66,8 +69,12 @@ class Memoria:
             data = None
         linhas, comparou = [], False
         novas = ler(texto, alvo)
-        for ip, portas in novas.items():
-            historico = self.maquinas.setdefault(ip, [])
+        por_protocolo = {}
+        for ip, todas in novas.items():
+            for porta, dados in todas.items():
+                por_protocolo.setdefault((ip, porta.partition("/")[2]), {})[porta] = dados
+        for (ip, protocolo), portas in por_protocolo.items():
+            historico = self.maquinas.setdefault((ip, protocolo), [])
             registro = (data, texto, portas)
             if registro not in historico:
                 historico.append(registro)

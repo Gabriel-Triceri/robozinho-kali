@@ -15,7 +15,9 @@ import comparar  # noqa: E402
 import curiosidades  # noqa: E402
 import enderecos  # noqa: E402
 import ia  # noqa: E402
+import mapa_rede  # noqa: E402
 import pagina  # noqa: E402
+import progresso  # noqa: E402
 import relatorio  # noqa: E402
 import reteste  # noqa: E402
 import scan_salvo  # noqa: E402
@@ -23,6 +25,7 @@ from comum import FERRAMENTAS  # noqa: E402
 from config import ler_cfg  # noqa: E402
 from estilo import bola, botao, classes, pilha, rotulo  # noqa: E402
 from motor import MAX_LETRAS, explicar, preparar  # noqa: E402
+from painel_ajuda import PainelAjuda  # noqa: E402
 from painel_alvo import PainelAlvo  # noqa: E402
 from painel_comparar import PainelComparar  # noqa: E402
 from painel_config import PainelConfig  # noqa: E402
@@ -31,6 +34,7 @@ from painel_falhas import PainelFalhas  # noqa: E402
 from painel_ia import PainelIA  # noqa: E402
 from painel_investigacao import PainelInvestigacao  # noqa: E402
 from painel_ip import PainelIp  # noqa: E402
+from painel_mapa import PainelMapa  # noqa: E402
 from painel_montador import PainelMontador  # noqa: E402
 from painel_portas import PainelPortas  # noqa: E402
 from painel_secoes import PainelSecoes, Secao  # noqa: E402
@@ -52,6 +56,8 @@ class Balao(
     PainelMontador,
     PainelComparar,
     PainelPortas,
+    PainelMapa,
+    PainelAjuda,
     PainelAlvo,
     PainelSecoes,
     Gtk.Window,
@@ -61,6 +67,7 @@ class Balao(
     def __init__(self, icone):
         super().__init__(title="Reconta", decorated=False, skip_taskbar_hint=True, resizable=False)
         self.icone, self.vez = icone, 0
+        self.escrito = ""  # o que escrever recebeu por último
         self.trocavel = False  # diz se uma nova seleção pode substituir esta tela
         self.versao_nova = None
         self.memoria, self.extras = comparar.Memoria(), []
@@ -181,8 +188,9 @@ class Balao(
         self.mudou()
 
     def escrever(self, texto):
-        """Põe um texto na caixa, sem analisar."""
-        self.campo.get_buffer().set_text(texto)
+        """Põe um texto na caixa, sem analisar. O comando que veio do arquivo não aparece nela."""
+        self.escrito = texto
+        self.campo.get_buffer().set_text(scan_salvo.sem_comando(texto))
 
     def colar(self):
         """Explica o que a pessoa copiou."""
@@ -328,6 +336,8 @@ class Balao(
         texto = b.get_text(b.get_start_iter(), b.get_end_iter(), False)
         if not texto.strip():
             return self.boas_vindas()
+        if texto == scan_salvo.sem_comando(self.escrito):  # a pessoa não mudou nada
+            texto = self.escrito
         self.limpar()
         self.por(rotulo("Analisando…", "suave"))  # a primeira leitura do manual pode levar alguns segundos
 
@@ -367,6 +377,8 @@ class Balao(
             try:
                 texto, escondidos = preparar(texto)
                 r = explicar(texto)
+                progresso.avisar_cobertura(r)
+                r["mapa"] = mapa_rede.montar(r)
             except Exception as e:  # nunca deixar o balão preso em "Analisando"
                 r = f"{type(e).__name__}: {e}"
             GLib.idle_add(lambda: vez == self.vez and pronto(texto, r, escondidos) and False)
@@ -416,6 +428,7 @@ class Balao(
         """Monta a primeira tela: o principal primeiro, e o resto no placar, que abre em abas."""
         self.limpar(r["nivel"])
         self.trocavel = True
+        self.conferir_marcas(r)
         if escondidos and not pagina.parece(texto):
             self.escrever(texto)  # a caixa também fica sem o segredo
             aviso = "Não mostro, não guardo e não envio. Cuidado ao selecionar."
@@ -550,6 +563,10 @@ class Balao(
                 )
             )
         por_aba, pares = {}, {b["aba"]: b for b in tipos.get("pares", [])}
+        if mapa := r.get("mapa"):  # o mapa já diz o tipo de cada máquina
+            pares.pop("Tipos", None)
+            n = str(len(mapa.nos))
+            secoes.append(Secao("Mapa", n, lambda d: self.mostrar_mapa(mapa, r, d)))
         for b in alertas:
             por_aba.setdefault(b.get("aba", "Atenção"), []).append(b)
         for aba in dict.fromkeys([*por_aba, *pares]):
@@ -650,8 +667,8 @@ class Balao(
         self.abre(f"Versão {nova['versao']} disponível", detalhes)
 
     def rodape(self, texto, r):
-        """Botões de IA e de "Isso não ajudou"."""
-        linha = Gtk.Box(spacing=10)
+        """Botões de IA, de copiar e de "Isso não ajudou", dois em cada linha."""
+        texto = scan_salvo.sem_comando(texto)
 
         def guardar(b):
             try:
@@ -661,25 +678,23 @@ class Balao(
                 b.set_label("Não consegui anotar")
             b.set_sensitive(False)
 
+        botoes = []
         if r["lacuna"]:
-            linha.pack_start(
-                botao("Perguntar à IA", lambda b: (b.set_sensitive(False), self.preparar_ia(texto, r))),
-                False,
-                False,
-                0,
+            botoes.append(
+                botao("Perguntar à IA", lambda b: (b.set_sensitive(False), self.preparar_ia(texto, r)))
             )
         if r["resultado"] and r["nivel"]:
-            linha.pack_start(
-                botao("Copiar resumo", lambda b: self.copiar(b, relatorio.montar(texto, r, self.extras))),
-                False,
-                False,
-                0,
+            botoes.append(
+                botao("Copiar resumo", lambda b: self.copiar(b, relatorio.montar(texto, r, self.extras)))
             )
-        if len(linha.get_children()) == 2:  # três botões não cabem na largura do balão
+        if r["portas"]:
+            botoes.append(botao("Pedir ajuda", lambda *_: self.pedir_ajuda(r)))
+        botoes.append(botao("Isso não ajudou", guardar, "link"))
+        for i in range(0, len(botoes), 2):
+            linha = Gtk.Box(spacing=10)
+            for b in botoes[i : i + 2]:
+                linha.pack_start(b, False, False, 0)
             self.por(linha)
-            linha = Gtk.Box()
-        linha.pack_start(botao("Isso não ajudou", guardar, "link"), False, False, 0)
-        self.por(linha)
 
     def rolar_fim(self):
         """Desce até o fim da resposta."""

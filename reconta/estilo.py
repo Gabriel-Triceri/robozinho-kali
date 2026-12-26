@@ -130,6 +130,13 @@ window.pop { background: transparent; }
 .pop textview { font-family: monospace; font-size: 13px; }
 .pop .campo, .pop entry { border: 1px solid @borda; border-radius: 6px; box-shadow: none; }
 .pop scrolledwindow, .pop viewport { background: transparent; }
+.pop button.sublinhado label { text-decoration-line: underline; }
+window.pop.mapa-grande { background: @fundo; }
+.pop button.alterna:checked { background: @botao; }
+.pop button.alterna:checked label { color: @letra; font-weight: bold; }
+.pop.apresentacao label { font-size: 18px; }
+.pop.apresentacao .suave, .pop.apresentacao .mono { font-size: 17px; }
+.pop.apresentacao .resumo { font-size: 26px; }
 """
 _estilo = Gtk.CssProvider()
 
@@ -147,6 +154,15 @@ def aplicar_tema(nome=None):
     Gtk.StyleContext.add_provider_for_screen(
         Gdk.Screen.get_default(), _estilo, Gtk.STYLE_PROVIDER_PRIORITY_USER
     )
+    for janela in Gtk.Window.list_toplevels():
+        _redesenhar(janela)
+
+
+def _redesenhar(w):
+    """Desenha de novo cada peça. O mapa não muda só com o estilo, e a rolagem guarda a imagem antiga."""
+    w.queue_draw()
+    if isinstance(w, Gtk.Container):
+        w.forall(_redesenhar)
 
 
 def classes(w, *nomes):

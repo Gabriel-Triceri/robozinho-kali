@@ -1,18 +1,22 @@
 """Parte do balão que acompanha uma investigação e salva o relatório."""
 
 import subprocess
+import threading
+import time
 
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+import falhas  # noqa: E402
 import relatorio_arquivo  # noqa: E402
 import reteste  # noqa: E402
 from estilo import botao, classes, pilha, rotulo  # noqa: E402
-from investigacao import Investigacao  # noqa: E402
+from investigacao import Investigacao, sem_consulta  # noqa: E402
 from scan_salvo import FalhaArquivo  # noqa: E402
 
+ESPERA_NVD = 6.5  # segundos: o NVD aceita 5 consultas a cada 30
 FORMATOS = (
     (".pdf", "Documento (.pdf)", "Pronto para entregar ou imprimir."),
     (".html", "Página (.html)", "Abre no navegador, com os links clicáveis."),
@@ -239,6 +243,7 @@ class PainelInvestigacao:
     def escolher_formato(self):
         """Pergunta o formato e depois o lugar."""
         self._tela("Salvar relatório")
+        self._avisar_sem_consulta()
         for formato, nome, texto in FORMATOS:
             caixa = self.caixa(nome, texto)
             self._botoes(
@@ -250,6 +255,56 @@ class PainelInvestigacao:
             aviso = f"Escondi senhas ou chaves em {escondidos} ite{'m' if escondidos == 1 else 'ns'}. {aviso}"
         self.caixa("Antes de enviar", aviso, "aviso")
         self._botoes(("Voltar", self.ver_investigacao, "link"))
+
+    def _avisar_sem_consulta(self):
+        """Uma falha grave não pode sair do relatório só porque ninguém clicou em consultar."""
+        faltam = sem_consulta(self.investigacao)
+        if not faltam:
+            return
+        nomes = [f"{v['nome']} {v['versao']}" for v in faltam]
+        mais = f" e mais {len(nomes) - 4}" if len(nomes) > 4 else ""
+        n = f"{len(nomes)} programa{'s' if len(nomes) > 1 else ''}"
+        texto = f"{', '.join(nomes[:4])}{mais}. Sem isso, uma falha grave pode sair só como informativa."
+        area = self.caixa(f"Falhas não consultadas em {n}", texto, "aviso")
+        self.por(rotulo("A consulta envia ao NVD só o nome e a versão de cada programa.", "suave"), area)
+        b = botao("Consultar agora", lambda b: self._consultar_todas(b, area, faltam), "forte")
+        b.set_halign(Gtk.Align.START)
+        self.por(b, area)
+
+    def _consultar_todas(self, b, area, faltam):
+        """Consulta um programa de cada vez, no ritmo que o NVD aceita. Trocar de tela interrompe."""
+        b.set_sensitive(False)
+        vez = self.vez
+
+        def contar(i):
+            if vez == self.vez:
+                b.set_label(f"Consultando {i} de {len(faltam)}…")
+            return False
+
+        def trabalho():
+            erros = []
+            for i, v in enumerate(faltam, 1):
+                if vez != self.vez:
+                    return
+                GLib.idle_add(contar, i)
+                if i > 1 and len(faltam) > 4:
+                    time.sleep(ESPERA_NVD)
+                try:
+                    falhas.consultar(v["cpe"], v["versao"])
+                except falhas.FalhaConsulta as e:
+                    erros.append(str(e))
+                except Exception as e:  # nunca deixar o botão travado
+                    erros.append(f"Erro inesperado na consulta: {type(e).__name__}")
+            GLib.idle_add(pronto, erros)
+
+        def pronto(erros):
+            if vez == self.vez:
+                self.escolher_formato()
+                if erros:
+                    self.caixa("Nem tudo foi consultado", "\n".join(dict.fromkeys(erros)), "aviso")
+            return False
+
+        threading.Thread(target=trabalho, daemon=True).start()
 
     def _escolher_lugar(self, formato):
         janela = Gtk.FileChooserNative.new(

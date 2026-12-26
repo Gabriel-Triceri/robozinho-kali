@@ -16,6 +16,7 @@ import pagina
 import segredos
 
 MAX_ARQUIVO = 30_000_000  # letras
+MAX_COMANDO = 3000  # um comando maior seria cortado, e pareceria outro
 MESES = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 XML = re.compile(r"<nmaprun\b|<host\b[^<>]{0,500}>\s{0,99}<status\b")
 CABECALHO = re.compile(r"^# Nmap (\S+) scan initiated \w+ (\w+) +(\d+) (\d\d:\d\d):\d\d (\d{4})\b.*$", re.M)
@@ -25,6 +26,7 @@ QUANDO = r"\w+ (\w+) +([0-9]{1,2}) ([0-9]{2}:[0-9]{2}:[0-9]{2}) ([0-9]{4})"
 # data, hora e comando, como o -oN e o -oG gravam
 ORIGEM = re.compile(rf"^# Nmap \S+ scan initiated {QUANDO}(?: as: (.*))?$", re.M)
 TESTADAS_G = re.compile(r"^# Ports scanned: (TCP\(.*)$", re.M)  # só aparece com -v
+DO_ARQUIVO = "# Nmap as: "  # linha que guarda o comando gravado no arquivo. O motor a lê e não a mostra
 PORTA_G = re.compile(r"(\d+)/([^/]+)/(\w+)/[^/]*/([^/]*)/[^/]*/([^/]*)/")
 
 
@@ -121,7 +123,22 @@ def _inicio_do_comentario(m):
     versao, mes, dia, hora, ano = m.groups()
     if mes not in MESES:
         return m.group()
-    return _inicio(versao, f"{ano}-{MESES.index(mes) + 1:02}-{int(dia):02} {hora}")
+    inicio = _inicio(versao, f"{ano}-{MESES.index(mes) + 1:02}-{int(dia):02} {hora}")
+    return "\n".join([inicio, *_linha_do_comando(m.group().partition(" as: ")[2])])
+
+
+def _linha_do_comando(comando):
+    """[linha com o comando gravado no arquivo], sem senhas nem o caminho do nmap, ou []."""
+    toks = comando_nmap.separar(comando_nmap.sem_senhas(segredos.limpar(comando.strip())))
+    if not toks or Path(toks[0]).name != "nmap":
+        return []
+    linha = DO_ARQUIVO + shlex.join(["nmap", *(t for t in toks[1:] if t != "--privileged")])
+    return [linha] if len(linha) <= MAX_COMANDO and linha.isprintable() else []
+
+
+def sem_comando(texto):
+    """O texto sem as linhas que só servem para o Reconta saber como o scan foi feito."""
+    return "\n".join(x for x in texto.split("\n") if not x.startswith(DO_ARQUIVO))
 
 
 def _inicio(versao, quando):
@@ -149,7 +166,7 @@ def _do_g(texto):
         maquinas.setdefault((ip, nome), []).append(resto)
     com_versao = any(p[4] for p in PORTA_G.findall(texto)) or "?/" in texto
     linhas = LINHA_G.sub("", texto).strip().split("\n")
-    inicio = [x for x in linhas if x.startswith("Starting Nmap")]
+    inicio = [x for x in linhas if x.startswith(("Starting Nmap", DO_ARQUIVO))]
     fim = [x for x in linhas if x.startswith("Nmap done")]
     saida = []
     for (ip, nome), partes in maquinas.items():
@@ -189,6 +206,7 @@ def _do_xml(texto):
         if momento == "start" and e.tag == "nmaprun":
             quando = datetime.datetime.fromtimestamp(_numero(e.get("start")))
             inicio = [_inicio(e.get("version", "?"), f"{quando:%Y-%m-%d %H:%M}")]
+            inicio += _linha_do_comando(e.get("args", ""))
             comando = comando_nmap.ler(e.get("args", ""))
             com_versao = "V" in comando.letras or "-A" in comando.opcoes
         elif momento == "start" and e.tag == "host":

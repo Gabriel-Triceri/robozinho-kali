@@ -63,7 +63,7 @@ class Servico:
 # ---- Ler o resultado ----
 
 
-def _ip(texto):
+def ler_ip(texto):
     """O endereço como ipaddress, ou None. ::ffff:10.0.0.5 é o mesmo que 10.0.0.5."""
     try:
         ip = ipaddress.ip_address(texto)
@@ -72,7 +72,7 @@ def _ip(texto):
     return getattr(ip, "ipv4_mapped", None) or ip
 
 
-def _como_nome(texto):
+def como_nome(texto):
     """Nome de máquina: maiúsculas e o ponto do fim não fazem diferença."""
     return texto.lower().rstrip(".")
 
@@ -91,14 +91,14 @@ def _donos(r):
             escrito = investigacao.endereco_do_titulo(b["titulo"])
             if escrito == "?":  # o arquivo não trouxe o endereço
                 continue
-            ip, nome = _ip(escrito), (m[1] or "")[:MAX_TEXTO]
+            ip, nome = ler_ip(escrito), (m[1] or "")[:MAX_TEXTO]
             donos[escrito] = str(ip) if ip else ""
             if ip:
                 nomes[str(ip)] = nome or nomes.get(str(ip), "")
                 if nome:
-                    por_nome.setdefault(_como_nome(nome), set()).add(str(ip))
+                    por_nome.setdefault(como_nome(nome), set()).add(str(ip))
     for escrito in [x for x, endereco in donos.items() if not endereco]:  # veio só o nome
-        ips = por_nome.get(_como_nome(escrito), {_como_nome(escrito)})
+        ips = por_nome.get(como_nome(escrito), {como_nome(escrito)})
         if len(ips) == 1:
             donos[escrito] = next(iter(ips))
             nomes.setdefault(donos[escrito], "")
@@ -147,7 +147,7 @@ def programa(b):
         return ""  # sem programa, o bloco repete o nome do serviço
     if texto.startswith("(") or RPC.fullmatch(texto):
         return ""  # só um detalhe, como "(unauthorized)" ou "2-4 (RPC #100000)"
-    return " ".join(_versao(texto) or [texto])[:MAX_TEXTO]
+    return " ".join(programa_conhecido(texto) or [texto])[:MAX_TEXTO]
 
 
 def _parece_winrm(b):
@@ -236,7 +236,7 @@ def _ordem(s):
     )
 
 
-def _versao(texto):
+def programa_conhecido(texto):
     """(programa, versão) se o texto começa com um programa conhecido e uma versão exata, ou None."""
     for p in BASE["produtos"]:
         if m := re.match(p["padrao"], texto):
@@ -250,7 +250,7 @@ def _marcar_antigas(maquinas):
     """Marca a menor versão de cada programa. Se a comparação deixar dúvida, não marca nenhuma."""
     programas = {}
     for m in maquinas:
-        if achada := _versao(m.programa):
+        if achada := programa_conhecido(m.programa):
             programas.setdefault(achada[0], []).append((_numeros(achada[1]), achada[1], m))
     for versoes in programas.values():
         numeros, menor, _ = min(versoes, key=lambda v: v[0])
@@ -278,7 +278,7 @@ def _plano(servico):
         return None  # repetir o -sV raramente ajuda
     grupos = {}
     for m in servico.maquinas:
-        ip, (porta, protocolo) = _ip(m.endereco), m.porta.split("/")
+        ip, (porta, protocolo) = ler_ip(m.endereco), m.porta.split("/")
         porta = int(porta) if len(porta) <= 5 else 65536
         # um endereço fe80 precisa do nome da placa de rede; o proxychains inventa endereços 224
         fora = not ip or ip.is_multicast or ip.is_unspecified or (ip.version == 6 and ip.is_link_local)

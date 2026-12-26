@@ -98,11 +98,19 @@ class Comparacao(unittest.TestCase):
         r = memoria.registrar("80/tcp  open  http", "192.168.56.5")
         self.assertEqual(r["texto"], "Nada mudou desde o resultado anterior.")
 
+    def test_udp_nao_diz_nada_das_tcp(self):
+        memoria = comparar.Memoria()
+        memoria.registrar("22/tcp open ssh\n445/tcp open x", "192.168.56.5")
+        self.assertIsNone(memoria.registrar("161/udp open snmp", "192.168.56.5"))
+        r = memoria.registrar("22/tcp open ssh", "192.168.56.5")  # compara com o TCP, que veio antes do UDP
+        self.assertEqual(r["total"], 1)
+        self.assertIn("445/tcp: não aparece mais", r["texto"])
+
     def test_guarda_so_os_dois_ultimos(self):
         memoria = comparar.Memoria()
         for porta in range(1, 9):
             memoria.registrar(f"{porta}/tcp open x", "192.168.56.5")
-        self.assertEqual(len(memoria.maquinas["192.168.56.5"]), 2)
+        self.assertEqual(len(memoria.maquinas["192.168.56.5", "tcp"]), 2)
 
 
 class Resumo(unittest.TestCase):

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import dois_scans
 import motor
+import progresso
 import reteste
 import scan_salvo
 import segredos
@@ -168,7 +169,9 @@ def explicar(texto, tudo=False, cor=False, largura=80):
     tela = Tela(cor, largura)
     if escondidos:
         tela.por(f"Escondi {' e '.join(escondidos)}. Cuidado ao selecionar ou colar.", "aviso")
-    montar(motor.explicar(texto), tela, tudo)
+    r = motor.explicar(texto)
+    progresso.avisar_cobertura(r)
+    montar(r, tela, tudo)
     return "\n".join(tela.linhas).strip("\n")
 
 

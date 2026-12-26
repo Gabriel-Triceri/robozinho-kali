@@ -7,6 +7,7 @@ O resultado de um scan traz textos que o servidor do alvo escolheu. Por isso, tu
 pelo escape de cada formato: nada do que veio do alvo vira título, link ou código no relatório.
 """
 
+import base64
 import contextlib
 import datetime
 import html
@@ -18,7 +19,10 @@ from typing import NamedTuple
 import comparar
 import dois_scans
 import investigacao as inv_
+import mapa_rede
+import progresso
 import reteste
+import scan_salvo
 import segredos
 from comum import SEM_CORES
 from rede import VERSAO
@@ -43,6 +47,8 @@ MAX_ANEXO = 80  # linhas de cada resultado no anexo
 MAX_MUDANCAS = 300  # linhas da tabela de cada comparação de scans
 MAX_CELULA = 700  # letras em uma célula de tabela
 AZUL = "#12344d"
+FAIXA_DE_IPS = re.compile(r"[0-9.]+[-/,*]")  # um alvo do nmap com vários endereços
+FIGURA = {"larg": 1400, "alt": 1050, "letra": 24, "so_desenho": True}  # fica legível na largura do papel
 CSS = f"""
 @page{{size:A4;margin:18mm}}
 body{{font:15px/1.55 "Liberation Sans",Arial,sans-serif;color:#1d2730;
@@ -65,6 +71,12 @@ pre{{font:12px/1.45 "Liberation Mono",monospace;background:#f4f6f8;border:1px so
 @media print{{body{{max-width:none;margin:0;padding:0}}.capa{{margin:0 0 24px}}
   *{{print-color-adjust:exact;-webkit-print-color-adjust:exact}}}}
 """
+
+
+REGRAS = (  # o navegador não carrega nem roda nada de fora
+    "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+)
+COM_IMAGEM = REGRAS.replace("'none';", "'none'; img-src data:;")  # só a imagem que já está no arquivo
 
 
 class Severidade(NamedTuple):
@@ -102,12 +114,13 @@ def cortar(texto):
 class Html:
     """Desenha as peças em HTML."""
 
+    tem_figura = True
+
     def __init__(self, inv):
         self.partes = [
             "<!DOCTYPE html>",
             '<html lang="pt-BR"><head><meta charset="utf-8">',
-            '<meta http-equiv="Content-Security-Policy"'  # o navegador não carrega nem roda nada de fora
-            " content=\"default-src 'none'; style-src 'unsafe-inline'\">",
+            REGRAS,
             '<meta name="viewport" content="width=device-width">',
             f"<title>{TITULO}: {self.texto(inv.nome)}</title><style>{CSS}</style></head><body>",
         ]
@@ -177,6 +190,15 @@ class Html:
         """Trecho do terminal."""
         self.partes.append(f"<pre>{html.escape(limpo(t))}</pre>")
 
+    def figura(self, imagem_png, descricao):
+        """Uma imagem, guardada no próprio arquivo. descricao é para quem usa leitor de tela."""
+        self.partes = [COM_IMAGEM if p == REGRAS else p for p in self.partes]
+        dados = base64.b64encode(imagem_png).decode()
+        self.partes.append(
+            f'<img src="data:image/png;base64,{dados}" alt="{html.escape(cortar(descricao))}"'
+            ' style="display:block;width:100%;height:auto;break-inside:avoid">'
+        )
+
     def fim(self, dados=b""):
         """O arquivo inteiro. dados fica em um comentário, que não aparece para quem lê."""
         return "\n".join([*self.partes, f"<!-- {dados.decode()} -->", "</body></html>", ""]).encode()
@@ -184,6 +206,8 @@ class Html:
 
 class Markdown:
     """Desenha as peças em Markdown."""
+
+    tem_figura = False
 
     def __init__(self, inv):
         self.partes = []
@@ -248,6 +272,9 @@ class Markdown:
         cerca = "`" * max(3, 1 + max((len(x) for x in re.findall(r"`+", t)), default=0))
         self.partes.append(f"{cerca}\n{t}\n{cerca}")
 
+    def figura(self, imagem_png, descricao):
+        """Não desenha nada: a tabela de máquinas já diz tudo."""
+
     def fim(self, dados=b""):
         """O arquivo inteiro. dados fica em um comentário, que não aparece para quem lê."""
         return "\n\n".join([*self.partes, f"<!-- {dados.decode()} -->", ""]).encode()
@@ -303,9 +330,18 @@ def _alvos(inv):
         if item.r is None:
             alvos.setdefault(item.dominio, {})["fontes públicas, sem contato com o site"] = True
             continue
-        vistos = {m for m, _ in inv_.por_maquina(item.r)} | set(inv_.maquinas_do_resultado(item.r))
+        vistos = dict.fromkeys(m for m, _ in inv_.por_maquina(item.r))  # na ordem do resultado
+        vistos |= dict.fromkeys(inv_.maquinas_do_resultado(item.r))
         if len(vistos) > 1:  # um resultado de rede: o alvo do comando é a rede, não uma máquina
-            vistos.discard(inv_.SEM_ALVO)
+            vistos.pop(inv_.SEM_ALVO, None)
+            respondeu = {
+                inv_.endereco_do_titulo(b["titulo"])
+                for b in item.r["blocos"]
+                if b["tipo"] == "secao" and b["titulo"].startswith("Resultado de ")
+            }
+            alvo = item.r["alvo"] or ""
+            if FAIXA_DE_IPS.match(alvo) and inv_.maquina_do_alvo(alvo) not in respondeu:
+                vistos.pop(inv_.maquina_do_alvo(alvo), None)  # 10.0.0.0, de 10.0.0.0/24, não é uma máquina
         for alvo in vistos:
             alvos.setdefault(alvo, {})[item.r["ferramenta"]] = True
     return alvos
@@ -333,6 +369,11 @@ def _executivo(d, inv, achados):
     d.paragrafo(
         texto or "Nada chamou a atenção nos resultados analisados. Isso não prova que o alvo é seguro."
     )
+    if n_sem := len(inv_.sem_consulta(inv)):
+        quais = (
+            f"{n_sem} programas não foram consultadas" if n_sem > 1 else "1 programa não foram consultadas"
+        )
+        d.paragrafo(f"As falhas conhecidas de {quais}. A severidade pode subir depois da consulta.")
     if inv.anterior:
         d.paragrafo(
             f"Comparação com o relatório de {inv.anterior.data}: {reteste.frase(inv)}, de um total de"
@@ -466,8 +507,77 @@ def _dois_scans(d, comparacao):
         d.paragrafo(f"Mostrei {MAX_MUDANCAS} de {len(mudancas)} mudanças.", True)
 
 
+def _imagem_do_mapa(d, inv):
+    """(PNG, descrição) do mapa da rede, ou None se não houver mapa ou como desenhar."""
+    mapa = mapa_rede.da_investigacao(inv) if d.tem_figura else None
+    if not mapa:
+        return None
+    try:
+        import desenho_mapa  # precisa do Cairo, que pode faltar
+
+        png = desenho_mapa.png(mapa, **FIGURA)
+    except (ImportError, ValueError):
+        return None
+    redes = [r.texto for r in mapa.redes]
+    mais = f" e mais {len(redes) - 4}" if len(redes) > 4 else ""
+    return png, f"{len(mapa.nos)} máquinas. Redes: {'; '.join(redes[:4])}{mais}."
+
+
+def _o_que_falta(d, inv, mapa):
+    """O que já foi visto de cada máquina. Com uma máquina só, basta a lista do que falta."""
+    antigas = {m: falta for m, _, _, falta in mapa}
+    da_rede = mapa_rede.da_investigacao(inv)
+    respostas = [item.r for item in inv.itens if item.r]
+    passos = progresso.calcular(respostas, da_rede, inv.marcados) if da_rede else {}
+    if not passos:
+        d.tabela(
+            ["Máquina", "Falta ver"], [(m, f or "nada desta lista") for m, f in antigas.items()], (30, 70)
+        )
+        return
+    linhas, nomes = [], {no.endereco: no.nome for no in da_rede.nos}
+    do_nome = {nome.lower(): m for m, nome in nomes.items() if nome}
+    escritas = {}
+    for m in antigas:  # o mesmo endereço pode estar escrito de dois jeitos, ou só pelo nome
+        escritas.setdefault(do_nome.get(m.lower(), m), []).append(m)
+    for m in dict.fromkeys([*escritas, *passos]):
+        falta = ", ".join(dict.fromkeys(antigas[x] for x in escritas.get(m, ()) if antigas[x]))
+        if m not in passos:  # este computador, ou portas sem a linha da máquina
+            linhas.append((m, "não sei", "não sei", "não sei", "não sei", falta or "nada desta lista"))
+            continue
+        p = {x.chave: x for x in passos[m]}
+        partes = [] if p[progresso.COMUNS].visto else [_faltam_comuns(p[progresso.COMUNS].parcial)]
+        if not p[progresso.VERSAO].visto:
+            partes += [
+                x
+                for x in falta.split(", ")
+                if x.startswith("versão da")
+                # sem lista, só falta a da impressora, que o nmap pula
+                and int(x.split()[2].split("/")[0]) in (p[progresso.VERSAO].portas or progresso.IMPRESSORA)
+            ]
+        if not p[progresso.TODAS].visto:
+            partes.append("as portas menos comuns (nmap -p-)")
+        if not p[progresso.UDP].visto:
+            partes.append("as portas UDP")
+        resto = ", ".join(filter(None, partes)) or "nada desta lista"
+        linhas.append((m, *(_situacao(p[c]) for c in progresso.ORDEM), resto))
+    d.paragrafo("Vale só para o que está como visto. O que falta não quer dizer que está seguro.")
+    d.tabela(["Máquina", "Comuns", "Versão", "Todas", "UDP", "Falta ver"], linhas, (20, 11, 11, 11, 11, 36))
+
+
+def _faltam_comuns(parcial):
+    """parcial é o que já foi visto delas, como "só 100 portas vistas"."""
+    quantas = re.match(r"só (\d+|algumas) portas", parcial)
+    return "as portas mais comuns" + (f" (só {quantas[1]} vistas)" if quantas else "")
+
+
+def _situacao(passo):
+    if passo.detalhe == progresso.MARCADO:
+        return "marcado à mão"
+    return "visto" if passo.visto else "falta"
+
+
 def _anexos(d, inv, mapa):
-    maquinas, rede = inv_.maquinas(inv), inv_.rede(inv)
+    maquinas, rede, figura = inv_.maquinas(inv), inv_.rede(inv), _imagem_do_mapa(d, inv)
     letras = iter("ABCDEFG")
 
     def anexo(nome, primeiro=False):
@@ -479,8 +589,19 @@ def _anexos(d, inv, mapa):
         [(i, f"{x.hora:%d/%m %H:%M}", x.comando, x.nota) for i, x in enumerate(inv.itens, 1)],
         (7, 17, 46, 30),
     )
+    if rede or figura:
+        anexo("Máquinas encontradas", bool(figura))  # em página nova, a figura sempre cabe
+    if figura:
+        png, descricao = figura
+        d.titulo("Mapa da rede", 2)
+        d.paragrafo(descricao, True)
+        d.figura(png, f"Mapa da rede: {descricao}")
+        d.paragrafo(
+            "As linhas dizem só que as máquinas estão na mesma faixa de endereços. Não mostram cabos. "
+            "Em amarelo, as que têm algo para ver com cuidado. O tipo é uma suposição.",
+            True,
+        )
     if rede:
-        anexo("Máquinas encontradas")
         tipos = inv_.tipos(inv)
         linhas = [
             (
@@ -509,9 +630,7 @@ def _anexos(d, inv, mapa):
         )
     anexo("O que foi testado e o que falta")
     if mapa:
-        d.tabela(
-            ["Máquina", "Falta ver"], [(m, falta or "nada desta lista") for m, _, _, falta in mapa], (30, 70)
-        )
+        _o_que_falta(d, inv, mapa)
     d.tabela(
         ["Etapa", "Situação", "Próximo comando"],
         [(e["nome"], s, comando if s == "falta" else "") for e, s, comando in inv_.etapas(inv)],
@@ -529,7 +648,7 @@ def _anexos(d, inv, mapa):
             continue
         if item.extras:
             d.paragrafo("\n".join(item.extras))
-        texto = item.texto.split("\n")
+        texto = scan_salvo.sem_comando(item.texto).split("\n")
         d.codigo("\n".join(texto[:MAX_ANEXO]))
         if len(texto) > MAX_ANEXO:
             d.paragrafo(f"Mostrei {MAX_ANEXO} de {len(texto)} linhas.", True)

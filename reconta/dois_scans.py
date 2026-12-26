@@ -247,12 +247,12 @@ def _conferir_ocultas(scan):
 # ---------------------------------------------------------------- quais endereços o comando olhou
 
 
-def _alvo(texto):
+def ler_alvo(texto):
     """Um alvo pronto para comparar: faixa IPv4, rede IPv6 ou nome."""
     return comando_nmap.faixa(texto) or comando_nmap.rede6(texto) or texto.lower().rstrip(".")
 
 
-def _dentro(ip, alvos):
+def dentro(ip, alvos):
     """O endereço está em um destes alvos? Nomes não contam."""
     if ip.version == 6:
         return any(isinstance(a, ipaddress.IPv6Network) and ip in a for a in alvos)
@@ -280,21 +280,21 @@ class Lado:
             and len(fora) <= MAX_ALVOS
             and not {"-iL", "-iR", "--excludefile", "--resume"} & c.opcoes.keys()
         )
-        self.alvos = [_alvo(a) for a in c.alvos] if self.conhece_alvos else []
-        self.fora = [_alvo(a) for a in fora] if self.conhece_alvos else []
+        self.alvos = [ler_alvo(a) for a in c.alvos] if self.conhece_alvos else []
+        self.fora = [ler_alvo(a) for a in fora] if self.conhece_alvos else []
 
     def olhou(self, maquina):
         """True se o scan olhou este endereço, False se não olhou e None se não dá para saber."""
         if not self.conhece_alvos:
             return None
         ip, nome = ipaddress.ip_address(maquina.endereco), maquina.nome.lower()
-        if _dentro(ip, self.fora) or (nome and nome in self.fora):
+        if dentro(ip, self.fora) or (nome and nome in self.fora):
             return False
         # um nome tirado do scan pode ser desta máquina, se nenhum dos arquivos diz de quem ele é
         sabidos = {*self.outro.enderecos, *(a for a in self.outro.fora if isinstance(a, str))}
         perdido = any(isinstance(a, str) and a not in sabidos for a in self.fora)
         nomes = [a for a in self.alvos if isinstance(a, str)]
-        if _dentro(ip, self.alvos) or ("localhost" in nomes and ip.is_loopback):
+        if dentro(ip, self.alvos) or ("localhost" in nomes and ip.is_loopback):
             return None if perdido else True
         if nome in nomes:  # se o nome já aponta para outra máquina, este endereço não foi olhado
             mesma = self.enderecos.get(nome, maquina.endereco) == maquina.endereco
@@ -304,7 +304,8 @@ class Lado:
     def onde(self):
         """Os alvos, com cada nome trocado pelo endereço que ele tinha, para comparar com o outro scan."""
         trocados = {
-            _alvo(self.enderecos[a]) if isinstance(a, str) and a in self.enderecos else a for a in self.alvos
+            ler_alvo(self.enderecos[a]) if isinstance(a, str) and a in self.enderecos else a
+            for a in self.alvos
         }
         return trocados, set(self.fora)
 
@@ -713,12 +714,12 @@ def _alvos_confiaveis(alvos, maquinas):
     ips = [ipaddress.ip_address(ip) for ip in maquinas]
     nomes = {m.nome.lower().rstrip("."): m.endereco for m in maquinas.values() if m.nome}
     total = publicos = achados = 0
-    for alvo in map(_alvo, alvos):
+    for alvo in map(ler_alvo, alvos):
         if isinstance(alvo, str):  # um pedaço do nome de um arquivo pode parecer um alvo
-            alvo = _alvo("127.0.0.1" if alvo == "localhost" else nomes.get(alvo, ""))
+            alvo = ler_alvo("127.0.0.1" if alvo == "localhost" else nomes.get(alvo, ""))
             if isinstance(alvo, str):
                 return False
-        tem = any(_dentro(ip, [alvo]) for ip in ips)
+        tem = any(dentro(ip, [alvo]) for ip in ips)
         quantos = _quantos(alvo)
         if not _interno(alvo):
             publicos += quantos

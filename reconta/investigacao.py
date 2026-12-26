@@ -108,6 +108,7 @@ class Investigacao:
         self.responsavel, self.versao = responsavel.strip(), 1  # a versão sobe a cada arquivo salvo
         self.inicio = datetime.datetime.now()
         self.itens = []
+        self.marcados = set()  # (endereço, chave de progresso.py) que a pessoa marcou à mão. Só na memória
         self.anterior = None  # relatório que está sendo conferido de novo, de reteste.py
         self.salvo = True  # ainda não há nada a perder
 
@@ -338,6 +339,16 @@ def _versoes(item):
     sozinha = maquina_do_alvo(item.r["dominio"] or item.r["alvo"])
     soltas = [v for v in item.r["versoes"] if (v["nome"], v["versao"]) not in com_dono]
     return achadas + [(donos.get((v["nome"], v["versao"]), sozinha), "", v) for v in soltas]
+
+
+def sem_consulta(inv):
+    """[versão] dos programas cujas falhas conhecidas ninguém consultou, sem repetir."""
+    achadas = {}
+    for item in inv.itens:
+        for _, _, v in _versoes(item) if item.r else ():
+            if falhas.ja_consultadas(v["cpe"], v["versao"]) is None:
+                achadas[v["cpe"], v["versao"]] = v
+    return list(achadas.values())
 
 
 def _das_versoes(item):

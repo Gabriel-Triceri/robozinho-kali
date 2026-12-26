@@ -156,6 +156,21 @@ def _pagina(texto):
     return r
 
 
+def _comando_do_arquivo(cmd, linhas):
+    """O comando que gerou estas linhas: o que a pessoa selecionou ou o gravado no scan salvo.
+
+    Vem vazio se houver mais de um, porque não dá para saber qual gerou cada máquina.
+    """
+    gravados = [i for i, x in enumerate(linhas) if x.startswith(scan_salvo.DO_ARQUIVO)]
+    if not gravados:
+        return cmd or ""
+    antes = any(x.startswith("Nmap scan report for") for x in linhas[: gravados[0]])
+    comecos = sum(x.startswith("Starting Nmap") for x in linhas)
+    if cmd or antes or len(gravados) > 1 or comecos > 1:
+        return ""
+    return linhas[gravados[0]].removeprefix(scan_salvo.DO_ARQUIVO)
+
+
 def _limitado(cmd, linhas):
     """(avisos, comando mais lento) quando o site respondeu 429, o pedido para ir mais devagar."""
     if not any(LIMITE.search(linha) for linha in linhas):
@@ -228,6 +243,8 @@ def resposta_vazia():
         "investigar": None,  # domínio que a pessoa pode investigar com um clique
         "alvo": None,
         "secoes": [],  # (ferramenta, alvo, linhas) de cada resultado
+        "comandos": [],  # o comando de cada seção, na mesma ordem. "" se não der para saber
+        "sinais": [],  # de cada seção, na mesma ordem: se o scan terminou ou parou no meio (leitor_portas)
         "resultado": False,  # há resultado, e não só comando
         "portas": False,
         "ips": [],  # IPs públicos, que a pessoa pode consultar
@@ -277,6 +294,9 @@ def explicar(texto, redes=None):
     veio_resultado, vistos, conferir = False, set(), ""
     for trecho in trechos:
         cmd, linhas = trecho
+        do_arquivo = _comando_do_arquivo(cmd, linhas)
+        trecho[1] = linhas = [x for x in linhas if not x.startswith(scan_salvo.DO_ARQUIVO)]
+        sinais = leitor_portas.sinais(linhas)
         a = {"usadas": {}, "alvo": None}
         nome, citadas = None, set()
         if cmd:
@@ -306,6 +326,8 @@ def explicar(texto, redes=None):
         veio_resultado = veio_resultado or bool(linhas)
         de_portas = not cmd or citadas & {"nmap", "rustscan", "masscan"}
         scanner = leitor_portas.detectar("\n".join(linhas)) if de_portas else None
+        if scanner == "masscan" and nome == "nmap":
+            scanner = "nmap"  # o nmap -v também escreve "Discovered open port"
         if scanner and (convertidas := leitor_portas.como_nmap(linhas)):
             extras = mensagens_prontas(scanner, "\n".join(linhas), com_portas=True)
             r["blocos"] += [{**b, "tipo": "dica"} for b in extras]  # dica aparece na primeira tela
@@ -335,6 +357,8 @@ def explicar(texto, redes=None):
             if nome and blocos:
                 r["blocos"] += _tipos(nome, linhas, a["alvo"])
             r["secoes"].append((nome or "nmap", a["alvo"], linhas))
+            r["comandos"].append(do_arquivo)
+            r["sinais"].append(sinais)
             if nome:
                 r["proximos"] += [
                     p for p in sugestoes.proximos(nome, linhas, a["alvo"]) if p not in r["proximos"]

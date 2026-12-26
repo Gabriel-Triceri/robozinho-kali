@@ -34,6 +34,36 @@ DO_NMAP = re.compile(r"^(?:Starting Nmap|Nmap scan report for|\d+/(?:tcp|udp)\s)
 DO_RUSTSCAN = re.compile(r"^\[[~!>]\]|^Open \S+:\d+$|^Depending on the complexity|^RustScan:")
 
 
+PAROU = re.compile(
+    r"\^C|QUITTING!|[Cc]aught SIG|waiting several seconds to exit|^O scan salvo não terminou", re.M
+)
+ANDAMENTO = re.compile(r"\b([0-9]{1,3}\.[0-9]{1,2})% done")
+FIM = re.compile(  # o que o masscan, o rustscan e o nmap escrevem depois de testar todas as portas
+    r"\b100\.0+% done|^# end$|^# Masscan done|</nmaprun>|^\]$|^\S+ -> \["
+    r"|^\[~\] Starting (?:Script|Nmap)|^Nmap done",
+    re.M,
+)
+
+
+def sinais(linhas):
+    """O que as linhas originais dizem do scan: {"parou", "terminou", "relato", "fim"}, só os que aparecem.
+
+    relato é o resultado do próprio nmap, e não o que como_nmap escreve. fim é a última linha do nmap.
+    """
+    texto = "\n".join(x for x in linhas if not x.startswith("|"))  # sem o que os scripts trouxeram do alvo
+    achados = {
+        "terminou": bool(FIM.search(texto) or re.search(r"^Nmap scan report for ", texto, re.M)),
+        "relato": bool(re.search(r"^Nmap scan report for ", texto, re.M)),
+        "fim": bool(re.search(r"^Nmap done", texto, re.M)),
+    }
+    andamento = list(ANDAMENTO.finditer(texto))
+    parcial = andamento and float(andamento[-1][1]) < 100
+    # o nmap mostra o andamento e depois o resultado: só importa se nada veio depois
+    depois = parcial and re.search(r"^(?:Nmap |# )", texto[andamento[-1].end() :], re.M)
+    achados["parou"] = bool(PAROU.search(texto) or (parcial and not depois))
+    return frozenset(nome for nome, tem in achados.items() if tem)
+
+
 def detectar(texto):
     """Nome do programa que mostrou o texto, ou None."""
     if achado := next((nome for nome, marca in MARCAS.items() if marca.search(texto)), None):

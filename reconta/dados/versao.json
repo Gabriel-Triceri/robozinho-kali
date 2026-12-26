@@ -1,4 +1,4 @@
 {
-  "versao": "0.23",
-  "novidades": "Veja as portas por serviço, com todas as máquinas que têm o mesmo. E fixe o alvo que está estudando: ele já entra nos comandos, e o Reconta avisa quando um comando é para outra máquina."
+  "versao": "0.24",
+  "novidades": "Mapa da rede: veja as máquinas em um desenho, o que já foi testado e o que falta, e abra em tela grande para apresentar. O botão Pedir ajuda copia o resultado sem endereços nem nomes. Antes de salvar o relatório, o Reconta avisa se faltou consultar falhas."
 }

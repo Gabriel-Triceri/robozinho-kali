@@ -185,6 +185,8 @@ class Icone(Gtk.Window):
 
     def explicar(self, texto):
         """Mostra a explicação do texto, ou as boas-vindas se ele estiver vazio."""
+        if not self.popup.pode_abrir():
+            return
         texto = (texto or "").strip()
         if texto:
             self.explicado = texto
@@ -243,7 +245,9 @@ class Icone(Gtk.Window):
         self.popup.move(px, max(a.y + 2, y - alt - 6) if self.em_cima() else y + TAM + 6)
 
     def abrir(self):
-        """Mostra o balão."""
+        """Mostra o balão, a não ser que ele fosse aparecer por cima de uma apresentação."""
+        if not self.popup.pode_abrir():
+            return
         self.popup.mudou()
         self.popup.present()
         self.encostar_balao()
@@ -252,6 +256,8 @@ class Icone(Gtk.Window):
         """Fecha o programa. Com um relatório ainda não salvo, pergunta antes."""
         inv = self.popup.investigacao
         if inv and inv.itens and not inv.salvo:
+            if self.popup.mapa_reservado():  # a pergunta não apareceria por cima dela
+                self.popup.janela_mapa.destroy()
             self.popup.encerrar(self.sair)
             self.abrir()
         else:
@@ -272,6 +278,8 @@ class Icone(Gtk.Window):
         arquivo.connect("activate", lambda *_: (self.abrir(), self.popup.abrir_arquivo()))
         limpar = Gtk.MenuItem(label="Limpar texto e explicação")
         limpar.connect("activate", lambda *_: (self.popup.escrever(""), self.popup.boas_vindas()))
+        for i in (ajustes, montar, investigar, arquivo, limpar):  # todos mudam ou mostram o balão
+            i.set_sensitive(not self.popup.mapa_reservado())
         lista = Gtk.MenuItem(label="Ver o que não ajudou", sensitive=ia.ARQ_FEEDBACK.exists())
         lista.connect(
             "activate",
