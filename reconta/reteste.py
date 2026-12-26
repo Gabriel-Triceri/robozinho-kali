@@ -12,6 +12,7 @@ import json
 import re
 import zlib
 
+import certeza
 import investigacao as inv_
 import segredos
 from comum import nome_oficial
@@ -22,6 +23,7 @@ DADOS = re.compile(MARCA + rb"([A-Za-z0-9+/=]+)")
 FORMATO = 1  # muda se um dia a lista mudar de jeito
 MAX_DADOS, MAX_PONTOS = 2_000_000, 500
 AINDA, SUMIU, FALTA = "Ainda aparece", "Não aparece mais", "Falta conferir"
+DESCARTADO = "Não se aplica"  # ainda aparece, mas a pessoa marcou que não é um problema
 SEM_RESPOSTA = re.compile(
     r"NT_STATUS_(?:HOST_UNREACHABLE|IO_TIMEOUT|CONNECTION_REFUSED)|No Response from"
     r"|Host seems down|timed out|[Cc]ould(?: not|n't) resolve|[Ff]ailed to connect|ERROR Opening"
@@ -94,6 +96,7 @@ class Anterior:
     data: str
     versao: int
     pontos: list
+    decisoes: dict = dataclasses.field(default_factory=dict)  # como em Investigacao
 
 
 def _chave(maquina, titulo):
@@ -124,6 +127,7 @@ def guardar(inv):
         **{c: _limpo(getattr(inv, c)) for c in ("nome", "alvo", "autorizacao", "responsavel")},
         "data": f"{datetime.date.today():%d/%m/%Y}",
         "versao": inv.versao,
+        "decisoes": [[_limpo(m), _limpo(t), d] for (m, t), d in list(inv.decisoes.items())[:MAX_PONTOS]],
         "pontos": [[_limpo(x) for x in dataclasses.astuple(p)] for p in pontos[:MAX_PONTOS]],
     }
     return MARCA + base64.b64encode(zlib.compress(json.dumps(dados, ensure_ascii=False).encode()))
@@ -172,13 +176,19 @@ def _montar(dados):
         nomes = _texto(maquina), _texto(titulo)
         pontos.append(Ponto(*nomes, int(nivel), _texto(porta), _texto(comando, 1000)))
     textos = [_texto(dados[c]) for c in ("nome", "alvo", "autorizacao", "responsavel", "data")]
-    return Anterior(*textos, int(dados["versao"]), pontos)
+    decisoes = {
+        (_texto(maquina), _texto(titulo)): decisao
+        for maquina, titulo, decisao in dados.get("decisoes", [])[:MAX_PONTOS]  # a 0.24 não guardava
+        if decisao in (certeza.MARCOU, certeza.DESCARTOU)
+    }
+    return Anterior(*textos, int(dados["versao"]), pontos, decisoes)
 
 
 def comecar(anterior):
     """Nova investigação, que é a versão seguinte do mesmo relatório."""
     inv = inv_.Investigacao(anterior.nome, anterior.alvo, anterior.autorizacao, anterior.responsavel)
     inv.versao, inv.anterior = anterior.versao + 1, anterior
+    inv.decisoes = dict(anterior.decisoes)
     return inv
 
 
@@ -203,10 +213,13 @@ def conferir(inv):
     if not inv.anterior:
         return []
     agora = {_chave(a.maquina, a.titulo) for a in inv_.achados(inv)}
+    fora = {_chave(a.maquina, a.titulo) for a in inv_.descartados(inv)} - agora
     lista = []
     for p in inv.anterior.pontos:
         if _chave(p.maquina, p.titulo) in agora:
             situacao = AINDA
+        elif _chave(p.maquina, p.titulo) in fora:
+            situacao = DESCARTADO
         elif p.comando and any(
             _comandos(p.comando) <= _comandos(item.comando) and _respondeu(item, p.maquina)
             for item in inv.itens
@@ -232,6 +245,7 @@ def frase(inv):
         (AINDA, "ainda aparece", "ainda aparecem"),
         (SUMIU, "não aparece mais", "não aparecem mais"),
         (FALTA, "falta conferir", "faltam conferir"),
+        (DESCARTADO, "não se aplica", "não se aplicam"),
     ):
         if n := situacoes.count(situacao):
             partes.append(f"{n} {um if n == 1 else varios}")

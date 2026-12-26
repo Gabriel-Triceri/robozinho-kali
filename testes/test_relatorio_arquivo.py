@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from unittest import mock
 
 import base  # noqa: F401  (prepara o caminho do código)
+import certeza
 import falhas
 import investigacao as i
 import relatorio_arquivo as arq
@@ -110,13 +111,13 @@ class Conclusoes(unittest.TestCase):
 
     def test_versao_nao_consultada_aparece_como_pendente(self):
         a = self.achar(com(META), "vsftpd 2.3.4")
-        self.assertEqual((a.nivel, a.certeza), (i.INFORMATIVA, i.POSSIVEL))
+        self.assertEqual((a.nivel, a.certeza.nivel), (i.INFORMATIVA, certeza.A_CONSULTAR))
         self.assertIn("não consultadas", a.titulo)
 
     def test_falha_usada_em_ataques_vem_primeiro(self):
         falhas._memoria["vsftpd_project:vsftpd", "2.3.4"] = [FALHA]
         a = self.achar(com(META), "vsftpd 2.3.4")
-        self.assertEqual((a.nivel, a.certeza, a.maquina), (i.CRITICA, i.POSSIVEL, "192.168.56.101"))
+        self.assertEqual((a.nivel, a.certeza.nivel, a.maquina), (i.CRITICA, certeza.PISTA, "192.168.56.101"))
         self.assertIn("CVE-2021-0001", a.descricao)
         self.assertIn("2.3.5", a.recomendacao)
         falhas._memoria["vsftpd_project:vsftpd", "2.3.4"] = [

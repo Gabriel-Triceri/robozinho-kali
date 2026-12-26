@@ -1,4 +1,4 @@
 {
-  "versao": "0.24",
-  "novidades": "Mapa da rede: veja as máquinas em um desenho, o que já foi testado e o que falta, e abra em tela grande para apresentar. O botão Pedir ajuda copia o resultado sem endereços nem nomes. Antes de salvar o relatório, o Reconta avisa se faltou consultar falhas."
+  "versao": "0.25",
+  "novidades": "Certeza de cada achado: na investigação, clique em Ver achados para saber se cada ponto foi confirmado, se é provável ou só uma pista, e como confirmar sem atacar. O relatório separa o que é certo do que falta conferir."
 }

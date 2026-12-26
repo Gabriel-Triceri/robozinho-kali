@@ -25,6 +25,7 @@ from comum import FERRAMENTAS  # noqa: E402
 from config import ler_cfg  # noqa: E402
 from estilo import bola, botao, classes, pilha, rotulo  # noqa: E402
 from motor import MAX_LETRAS, explicar, preparar  # noqa: E402
+from painel_achados import PainelAchados  # noqa: E402
 from painel_ajuda import PainelAjuda  # noqa: E402
 from painel_alvo import PainelAlvo  # noqa: E402
 from painel_comparar import PainelComparar  # noqa: E402
@@ -57,6 +58,7 @@ class Balao(
     PainelComparar,
     PainelPortas,
     PainelMapa,
+    PainelAchados,
     PainelAjuda,
     PainelAlvo,
     PainelSecoes,

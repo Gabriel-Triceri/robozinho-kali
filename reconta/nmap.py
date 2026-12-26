@@ -15,7 +15,8 @@ import terminal
 from comum import BASE, FERRAMENTAS, bloco, maior, nome_oficial, redes_da_maquina
 
 OPCOES = BASE["opcoes"]
-DISTRO = re.compile(r"(?i:ubuntu|debian)|deb\d|\.el\d|Red ?Hat|CentOS|Fedora")
+COM_RPM = r"\.el\d|\.fc\d|\.amzn|red ?hat|centos|fedora|rocky|alma ?linux|amazon linux|suse|oracle linux"
+DISTRO = re.compile(rf"ubuntu|debian|raspbian|deb\d|alpine|gentoo|{COM_RPM}", re.I)
 SCRIPTS_FORA = {"vuln", "exploit", "brute", "dos", "intrusive", "fuzzer", "malware", "external", "all"}
 FORA_DO_ESCOPO = "Isso passa do reconhecimento"
 SO_PORTAS = {"-p", "-p-", "-F", "--top-ports", "-sV", "-sC", "-O", "-A", "--open"}

@@ -65,6 +65,12 @@ window.pop { background: transparent; }
 .pop .aviso { background: @aviso; }
 .pop .ok { background: @ok; }
 .pop .ia { background: @ia; }
+.pop .gravidade { color: #ffffff; border-radius: 5px; padding: 1px 8px; font-weight: bold; font-size: 12px; }
+.pop .gravidade0 { background: #7b1c2e; }
+.pop .gravidade1 { background: #c0392b; }
+.pop .gravidade2 { background: #8f5a00; }
+.pop .gravidade3 { background: #2e7d4f; }
+.pop .gravidade4 { background: #4f6b7d; }
 .pop separator { background: @linha; min-height: 1px; }
 .pop button {
   background: @caixa;

@@ -13,7 +13,7 @@ import falhas  # noqa: E402
 import relatorio_arquivo  # noqa: E402
 import reteste  # noqa: E402
 from estilo import botao, classes, pilha, rotulo  # noqa: E402
-from investigacao import Investigacao, sem_consulta  # noqa: E402
+from investigacao import Investigacao, achados, descartados, sem_consulta  # noqa: E402
 from scan_salvo import FalhaArquivo  # noqa: E402
 
 ESPERA_NVD = 6.5  # segundos: o NVD aceita 5 consultas a cada 30
@@ -186,6 +186,11 @@ class PainelInvestigacao:
             situacao = "salvo" if inv.salvo else "ainda não salvo"
             n = f"{len(inv.itens)} ite{'m' if len(inv.itens) == 1 else 'ns'}"
             self.por(rotulo(f"Começou às {inv.inicio:%H:%M}. {n}, {situacao}.", "suave"))
+            if n := len(achados(inv)):
+                texto = f"Ver {n} achados" if n > 1 else "Ver 1 achado"
+                self._botoes((texto, self.ver_achados, "forte"))
+            elif descartados(inv):
+                self._botoes(("Ver os achados", self.ver_achados))
         for item in inv.itens:
             self._linha_item(item)
         botoes = [("Salvar relatório", self.escolher_formato, "forte")] if inv.itens else []
@@ -300,6 +305,10 @@ class PainelInvestigacao:
         def pronto(erros):
             if vez == self.vez:
                 self.escolher_formato()
+                if not erros:
+                    n = len(achados(self.investigacao))
+                    texto = f"O relatório tem {n} achado{'' if n == 1 else 's'}, já com as falhas."
+                    self.caixa("Consulta terminada", texto, "ok")
                 if erros:
                     self.caixa("Nem tudo foi consultado", "\n".join(dict.fromkeys(erros)), "aviso")
             return False

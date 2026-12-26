@@ -1,0 +1,16 @@
+{
+  "Apache": {"comando": "httpd -v", "deb": "apache2", "rpm": "httpd"},
+  "OpenSSH": {"comando": "sudo sshd -V", "deb": "openssh-server", "rpm": "openssh-server"},
+  "nginx": {"comando": "nginx -v", "deb": "nginx", "rpm": "nginx"},
+  "PHP": {"comando": "php -v", "deb": "php*", "rpm": "php"},
+  "vsftpd": {"comando": "vsftpd -v", "deb": "vsftpd", "rpm": "vsftpd"},
+  "ProFTPD": {"comando": "proftpd -v", "deb": "proftpd-core", "rpm": "proftpd"},
+  "Samba": {"comando": "smbd --version", "deb": "samba", "rpm": "samba"},
+  "MariaDB": {"comando": "mariadbd --version", "deb": "mariadb-server", "rpm": "mariadb-server"},
+  "MySQL": {"comando": "mysqld --version", "deb": "mysql-server", "rpm": "mysql-server"},
+  "WordPress": {"texto": "Peça a quem cuida do site para olhar a versão em Painel, Atualizações."},
+  "Tomcat": {"texto": "Peça a quem cuida do servidor para rodar o version.sh, na pasta bin do Tomcat."},
+  "IIS": {"texto": "Peça a quem cuida do servidor a lista de atualizações instaladas no Windows."},
+  "jQuery": {"texto": "Abra o arquivo da biblioteca no site: a versão costuma estar na primeira linha."},
+  "Bootstrap": {"texto": "Abra o arquivo da biblioteca no site: a versão costuma estar na primeira linha."}
+}

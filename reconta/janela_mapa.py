@@ -624,7 +624,7 @@ class JanelaMapa(PecasDoMapa, PainelPortas, Gtk.Window):
         meio.pack_start(self.rolagem, False, False, 0)
         fora.pack_start(meio, True, True, 0)
 
-        pe = pilha(2)
+        pe = pilha(2, margin_end=70)  # o ícone flutuante costuma ficar neste canto
         self._legenda(andamento, pe)
         frases = [*desenho_mapa.LEGENDA, *([SO_O_MOSTRADO] if andamento.vistos else [])]
         self.por(curto(" ".join(frases), 2, "suave"), pe)

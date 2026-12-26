@@ -1,4 +1,4 @@
-# Reconta, versão 0.24
+# Reconta, versão 0.25
 
 [![Testes](https://github.com/Gabriel-Triceri/reconta/actions/workflows/testes.yml/badge.svg)](https://github.com/Gabriel-Triceri/reconta/actions/workflows/testes.yml)
 
@@ -77,6 +77,7 @@ O que ele mostra:
 - **Relatório de reconhecimento:** clique em **Começar investigação** e dê um nome. Cada resultado que você explicar entra sozinho, e você pode tirar itens e escrever notas. No fim, salve em `.pdf`, `.html` ou `.md`. O relatório segue a ordem dos relatórios profissionais:
   - capa, resumo executivo, escopo e limitações
   - tabela de achados com severidade sugerida, que não é uma nota CVSS
+  - a certeza de cada achado: confirmado, provável ou só uma pista, com o que fazer para confirmar
   - cada achado com risco, evidência, recomendação e códigos CWE e WSTG, quando há um que sirva
   - aviso, antes de salvar, dos programas com falhas ainda não consultadas
   - anexos com linha do tempo, máquinas da rede, portas, o que falta testar e os resultados completos
@@ -86,6 +87,7 @@ O que ele mostra:
 - **Código-fonte:** aponta senha em comentário, login sem HTTPS, versões, caminhos esquecidos e scripts de outros sites, com a linha de cada um. São sinais, e não provas
 - **Rede interna:** mostra os nomes, as pastas compartilhadas e o que cada máquina conta sem senha, e como fechar isso. Dos usuários, mostra só a quantidade
 - **Mapa da rede:** com duas máquinas ou mais, a aba **Mapa** desenha a rede: endereço, nome, tipo provável e portas de cada máquina. **Ver grande** abre uma janela, com modo apresentação. Dá para salvar a imagem, com ou sem os IPs, e o mapa entra no relatório em PDF e HTML. As linhas dizem só que as máquinas estão na mesma faixa de endereços, e não mostram cabos
+- **Certeza dos achados:** na investigação, **Ver achados** mostra a gravidade e a certeza de cada ponto, o que já se sabe e como confirmar com quem cuida do servidor. O Reconta não testa a falha. Você pode marcar **Já confirmei** ou **Não se aplica**, e o relatório conta isso
 - **O que já foi visto e o que falta:** no mapa, o anel verde mostra quanto de cada máquina já foi testado, e o Reconta sugere o próximo comando. Só conta o que você mostrou a ele. O que foi feito fora pode ser marcado à mão
 - **Pedir ajuda:** escreve o resultado sem endereços nem nomes, para você mandar a um colega
 - **Ver por serviço:** com duas máquinas ou mais, a aba **Portas** mostra cada serviço, como SMB ou SSH, e em quais máquinas ele está aberto. Traz também um comando para ver a versão em todas
@@ -179,6 +181,7 @@ Se a IA citar um trecho do manual, o Reconta confere se ele existe mesmo na ajud
 | `pagina.py` | Lê o código-fonte de uma página salva |
 | `montador.py` | Monta comandos a partir do alvo, do objetivo e da velocidade |
 | `investigacao.py`, `relatorio_arquivo.py`, `relatorio_pdf.py` | Itens, severidades e provas de uma investigação, o conteúdo do relatório e o desenho do PDF |
+| `certeza.py`, `painel_achados.py` | Quanto dá para confiar em cada achado, e a tela que mostra |
 | `mapa_rede.py`, `desenho_mapa.py` | Monta e desenha o mapa da rede |
 | `painel_mapa.py`, `janela_mapa.py` | Aba Mapa e janela grande |
 | `progresso.py` | Diz o que já foi visto de cada máquina e o que falta |

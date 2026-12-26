@@ -132,6 +132,7 @@ class Tela(unittest.TestCase):
 
         self.assertEqual(self.consultar(falsa).call_count, 2)
         self.assertNotIn("não consultadas", self.textos())
+        self.assertIn("Consulta terminada", self.textos())
 
     def test_sem_internet_avisa_e_deixa_salvar(self):
         self.consultar(falhas.FalhaConsulta("Não consegui falar com o NVD."))

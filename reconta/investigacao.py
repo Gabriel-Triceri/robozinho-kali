@@ -8,6 +8,7 @@ import dataclasses
 import datetime
 import re
 
+import certeza
 import curiosidades
 import dois_scans
 import dominio
@@ -16,13 +17,14 @@ import leitor_smb
 import tipo_maquina
 import trilha
 from comum import FERRAMENTAS, carregar
-from nmap import achar_versoes
+from nmap import DISTRO, achar_versoes
 
 REFERENCIAS = carregar("referencias.json")
 SEM_ALVO = "Alvo não informado"
 CRITICA, ALTA, MEDIA, BAIXA, INFORMATIVA = range(5)
 VISTO = "Observado no resultado. Não foi explorado."
-POSSIVEL = "Possível, deduzido só pela versão. Não foi confirmado."
+POSSIVEL = "Deduzido do que o servidor mostrou. Não foi confirmado nem explorado."
+NAO_CONSULTADO = "As falhas desta versão não foram consultadas."
 LEVES = re.compile(r"^(Proteção dos cookies|DMARC|SPF: falta)")
 SEM_SENHA = re.compile(
     r"sem senha|sem pedir senha|sem login|sem controle|exposta|usuário anonymous|\(VNC\)|Heartbleed", re.I
@@ -81,12 +83,20 @@ class Achado:
     descricao: str
     risco: str
     recomendacao: str
-    certeza: str
+    certeza: certeza.Certeza
     maquina: str
     item: Item
     prova: list
     porta: str = ""
     codigos: list = dataclasses.field(default_factory=list)  # CWE e WSTG
+    decisao: str = ""  # o que a pessoa marcou: certeza.MARCOU, certeza.DESCARTOU ou nada
+
+    @property
+    def situacao(self):
+        """A certeza em uma frase, para o relatório."""
+        if self.certeza.nivel == certeza.CONFIRMADO:
+            return "Conferido por quem fez a investigação." if self.decisao else VISTO
+        return POSSIVEL if self.certeza.nivel != certeza.A_CONSULTAR else NAO_CONSULTADO
 
 
 def maquina_do_alvo(alvo):
@@ -109,6 +119,7 @@ class Investigacao:
         self.inicio = datetime.datetime.now()
         self.itens = []
         self.marcados = set()  # (endereço, chave de progresso.py) que a pessoa marcou à mão. Só na memória
+        self.decisoes = {}  # {(máquina, título do achado): certeza.MARCOU ou certeza.DESCARTOU}
         self.anterior = None  # relatório que está sendo conferido de novo, de reteste.py
         self.salvo = True  # ainda não há nada a perder
 
@@ -177,6 +188,15 @@ class Investigacao:
         return self._guardar(
             Item(agora, "Comparação de dois scans", detalhe, texto, ficha={}, comparacao=comparacao)
         )
+
+    def decidir(self, achado, decisao):
+        """Guarda se a pessoa confirmou ou descartou um achado. Vazio desfaz."""
+        chave = (achado.maquina, achado.titulo)
+        if decisao:
+            self.decisoes[chave] = decisao
+        else:
+            self.decisoes.pop(chave, None)
+        self.mudou()
 
     def tirar(self, item):
         """Remove um item."""
@@ -301,7 +321,7 @@ def _dos_alertas(item):
             descricao,
             atencao or risco,
             recomendacao or "Confirme se este serviço precisa ficar assim.",
-            VISTO,
+            certeza.do_alerta(titulo, prova),
             maquina,
             item,
             prova,
@@ -341,24 +361,61 @@ def _versoes(item):
     return achadas + [(donos.get((v["nome"], v["versao"]), sozinha), "", v) for v in soltas]
 
 
-def sem_consulta(inv):
-    """[versão] dos programas cujas falhas conhecidas ninguém consultou, sem repetir."""
+def _linhas_da_maquina(item, maquina):
+    """As linhas do resultado que são desta máquina, ou todas, se não der para separar."""
+    minhas = []
+    for _, alvo, linhas in item.r["secoes"]:
+        dona = maquina_do_alvo(item.r["dominio"] or alvo or item.r["alvo"])
+        for linha in linhas:
+            if linha.startswith("Nmap scan report for "):
+                dona = endereco_do_titulo(linha.removeprefix("Nmap scan report for "))
+            if dona == maquina:
+                minhas.append(linha)
+    return minhas or item.texto.split("\n")
+
+
+def _sistemas(inv):
+    """{máquina: linhas que citam a distribuição}. O que um serviço conta vale para os outros da máquina."""
     achadas = {}
     for item in inv.itens:
-        for _, _, v in _versoes(item) if item.r else ():
+        for maquina in {m for m, *_ in _versoes(item)} if item.r else ():
+            dela = [x for x in _linhas_da_maquina(item, maquina) if DISTRO.search(x)]
+            achadas.setdefault(maquina, []).extend(dela)
+    return achadas
+
+
+def _versoes_atuais(inv, item, portas):
+    """As versões de um item, menos a que um resultado mais novo já mostrou diferente na mesma porta."""
+    for maquina, porta, v in _versoes(item):
+        _, programa = portas.get(maquina, {}).get(porta, ("", ""))
+        agora = {x["versao"] for x in achar_versoes(programa) if x["nome"] == v["nome"]}
+        if not agora or v["versao"] in agora:
+            yield maquina, porta, v
+
+
+def sem_consulta(inv):
+    """[versão] dos programas cujas falhas conhecidas ninguém consultou, sem repetir."""
+    achadas, portas = {}, maquinas(inv)
+    for item in inv.itens:
+        for _, _, v in _versoes_atuais(inv, item, portas) if item.r else ():
             if falhas.ja_consultadas(v["cpe"], v["versao"]) is None:
                 achadas[v["cpe"], v["versao"]] = v
     return list(achadas.values())
 
 
-def _das_versoes(item):
-    for maquina, porta, v in _versoes(item):
-        nome = f"{v['nome']} {v['versao']}"
-        prova = _linhas(item.texto, v["versao"])
+def _das_versoes(inv, item, portas, sistemas):
+    for maquina, porta, v in _versoes_atuais(inv, item, portas):
+        nome, sistema = f"{v['nome']} {v['versao']}", sistemas.get(maquina, [])
+        v = {**v, "distro": v["distro"] or bool(sistema)}
+        dela = _linhas_da_maquina(item, maquina)
+        do_servico = [x for x in dela if porta and x.startswith(porta)]
+        prova = _linhas("\n".join(do_servico), v["versao"]) or _linhas("\n".join(dela), v["versao"])
+        proprias = [x for x in prova if DISTRO.search(x)]
         ressalva = (
             " A distribuição do sistema pode já ter corrigido sem mudar a versão." if v["distro"] else ""
         )
-        onde = (POSSIVEL, maquina, item, prova, porta)
+        lista = falhas.ja_consultadas(v["cpe"], v["versao"])
+        onde = (certeza.da_versao(v, proprias or sistema), maquina, item, prova, porta)
         if (fim := curiosidades.suporte_ja_consultado(v)) and "não recebe mais correções" in fim:
             titulo = f"{nome} sem suporte"
             yield Achado(
@@ -370,7 +427,6 @@ def _das_versoes(item):
                 *onde,
                 _codigos(titulo),
             )
-        lista = falhas.ja_consultadas(v["cpe"], v["versao"])
         if lista is None:
             yield Achado(
                 INFORMATIVA,
@@ -378,7 +434,8 @@ def _das_versoes(item):
                 "As falhas conhecidas desta versão não foram consultadas durante a investigação.",
                 "Falta conferir. Não quer dizer que seja seguro.",
                 f"Consulte as falhas conhecidas do {nome}.",
-                *onde,
+                certeza.da_versao(v, prova, consultada=False),
+                *onde[1:],
             )
         elif lista:
             yield _das_falhas(nome, lista, ressalva, onde)
@@ -417,7 +474,17 @@ def _da_ficha(item):
             risco = "Facilita o e-mail falso com o nome do domínio."
             nivel = BAIXA if LEVES.search(titulo) else MEDIA
             titulo = re.sub(r"^(\w+): falta$", r"Domínio sem \1", titulo)
-            yield Achado(nivel, titulo, descricao, risco, recomendacao, VISTO, item.dominio, item, prova)
+            yield Achado(
+                nivel,
+                titulo,
+                descricao,
+                risco,
+                recomendacao,
+                certeza.do_alerta(titulo, prova),
+                item.dominio,
+                item,
+                prova,
+            )
 
 
 def positivos(inv):
@@ -438,14 +505,39 @@ def positivos(inv):
     return list(dict.fromkeys(frases))
 
 
-def achados(inv):
-    """Tudo o que merece atenção, do mais grave para o menos. O item mais novo vale mais."""
-    unicos = {}
+def todos(inv):
+    """Tudo o que merece atenção, com o que a pessoa descartou. O mais grave e mais certo vem primeiro.
+
+    O item mais novo vale mais.
+    """
+    unicos, portas, sistemas = {}, maquinas(inv), _sistemas(inv)
     for item in inv.itens:
-        novos = _da_ficha(item) if item.r is None else [*_dos_alertas(item), *_das_versoes(item)]
+        if item.r is None:
+            novos = _da_ficha(item)
+        else:
+            novos = [*_dos_alertas(item), *_das_versoes(inv, item, portas, sistemas)]
         for a in novos:
+            if antes := unicos.get((a.maquina, a.titulo)):  # o mesmo problema em outra porta
+                a.porta = ", ".join(dict.fromkeys(p for p in (*antes.porta.split(", "), a.porta) if p))
+                if antes.item is a.item:
+                    a.prova = list(dict.fromkeys([*antes.prova, *a.prova]))[:MAX_PROVA]
             unicos[a.maquina, a.titulo] = a
-    return sorted(unicos.values(), key=lambda a: a.nivel)
+    for chave, a in unicos.items():
+        if a.certeza.nivel == certeza.A_CONSULTAR:
+            continue  # antes da consulta, ninguém sabe o que está descartando
+        a.decisao = inv.decisoes.get(chave, "")
+        a.certeza = certeza.depois_da_decisao(a.certeza, a.decisao)
+    return sorted(unicos.values(), key=lambda a: (a.nivel, -a.certeza.nivel))
+
+
+def achados(inv):
+    """O que vai para o relatório: tudo, menos o que a pessoa marcou que não se aplica."""
+    return [a for a in todos(inv) if a.decisao != certeza.DESCARTOU]
+
+
+def descartados(inv):
+    """O que a pessoa marcou que não se aplica. O relatório conta que isso apareceu."""
+    return [a for a in todos(inv) if a.decisao == certeza.DESCARTOU]
 
 
 def etapas(inv):

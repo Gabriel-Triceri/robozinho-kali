@@ -16,6 +16,7 @@ import re
 import unicodedata
 from typing import NamedTuple
 
+import certeza
 import comparar
 import dois_scans
 import investigacao as inv_
@@ -317,7 +318,7 @@ def _periodo(inv):
 
 
 def _ativo(a):
-    return f"{a.maquina}, porta {a.porta}" if a.porta else a.maquina
+    return f"{a.maquina}, porta{'s' if ',' in a.porta else ''} {a.porta}" if a.porta else a.maquina
 
 
 def _alvos(inv):
@@ -347,9 +348,17 @@ def _alvos(inv):
     return alvos
 
 
+def _alvo_curto(inv):
+    """O alvo que a pessoa escreveu ou os primeiros dos resultados, dizendo quantos ficaram de fora."""
+    alvos = list(_alvos(inv))
+    if inv.alvo or len(alvos) <= 4:
+        return inv.alvo or _juntar(alvos)
+    return f"{', '.join(alvos[:4])} e mais {len(alvos) - 4}"
+
+
 def _executivo(d, inv, achados):
     d.titulo("1. Resumo executivo", nova_pagina=True)
-    alvo = inv.alvo or _juntar(list(_alvos(inv))[:4])
+    alvo = _alvo_curto(inv)
     d.paragrafo(
         f"Este relatório apresenta o reconhecimento de {alvo}. O objetivo foi identificar serviços expostos e"
         " pontos fracos visíveis, sem explorar nenhuma falha."
@@ -357,15 +366,23 @@ def _executivo(d, inv, achados):
     graves = [a for a in achados if a.nivel <= inv_.ALTA]
     n = len(achados)
     texto = f"{'Foi encontrado 1 ponto' if n == 1 else f'Foram encontrados {n} pontos'}." if n else ""
-    if graves:
-        nomes = _juntar([f"{a.titulo} ({a.maquina})" for a in graves[:4]])
-        verbo = "Um pede" if len(graves) == 1 else f"{len(graves)} pedem"
-        texto += f" {verbo} ação imediata, por ter severidade crítica ou alta: {nomes}"
-        texto += f", entre outros {len(graves) - 4}." if len(graves) > 4 else "."
-    elif n:
+    certos = [a for a in graves if a.certeza.nivel == certeza.CONFIRMADO]
+    if certos:
+        verbo = "Um pede" if len(certos) == 1 else f"{len(certos)} pedem"
+        texto += f" {verbo} ação imediata, por ter severidade crítica ou alta: {_nomes(certos)}."
+    if incertos := [a for a in graves if a not in certos]:
+        verbo = (
+            "Um pode ser grave, mas precisa"
+            if len(incertos) == 1
+            else (f"{len(incertos)} podem ser graves, mas precisam")
+        )
+        texto += f" {verbo} de conferência no servidor: {_nomes(incertos)}."
+    if n and not graves:
         texto += " Nenhum tem severidade crítica ou alta."
     if not texto and inv.itens and all(item.comparacao for item in inv.itens):
         texto = "Só foram comparados scans salvos. Nenhum resultado foi analisado em detalhe."
+    if not texto and inv_.descartados(inv):
+        texto = "O que chamou a atenção foi marcado como não se aplica. A lista está na parte 3."
     d.paragrafo(
         texto or "Nada chamou a atenção nos resultados analisados. Isso não prova que o alvo é seguro."
     )
@@ -397,11 +414,23 @@ def _executivo(d, inv, achados):
         d.paragrafo("\n".join(bons))
 
 
+def _nomes(achados):
+    """Os primeiros achados, em uma frase."""
+    nomes = [f"{a.titulo} ({a.maquina})" for a in achados[:4]]
+    return f"{', '.join(nomes)} e mais {len(achados) - 4}" if len(achados) > 4 else _juntar(nomes)
+
+
+def _acao(a):
+    """A recomendação. Em uma pista, conferir vem antes de mexer."""
+    recomendacao = a.recomendacao.split("\n")[0]
+    return f"Confira antes. {recomendacao}" if a.certeza.nivel == certeza.PISTA else recomendacao
+
+
 def _numeros_e_acoes(d, achados):
     d.contas({nivel: sum(a.nivel == nivel for a in achados) for nivel in SEVERIDADES})
     acoes = []
     for prazo, niveis in PRAZOS:
-        lista = list(dict.fromkeys(a.recomendacao.split("\n")[0] for a in achados if a.nivel in niveis))
+        lista = list(dict.fromkeys(_acao(a) for a in achados if a.nivel in niveis))
         if lista:
             sobra = len(lista) - MAX_ACOES
             mais = [f"E mais {sobra}, nos achados detalhados."] if sobra > 0 else []
@@ -445,14 +474,23 @@ def _resumo_dos_achados(d, inv, achados):
     d.titulo("3. Resumo dos achados", nova_pagina=True)
     if achados:
         linhas = [
-            (f"REC-{i:02}", a.titulo, _ativo(a), Severidade(a.nivel), a.recomendacao.split("\n")[0])
+            (f"REC-{i:02}", a.titulo, _ativo(a), Severidade(a.nivel), a.certeza.nome, _acao(a))
             for i, a in enumerate(achados, 1)
         ]
-        d.tabela(["ID", "Achado", "Ativo", "Severidade", "Recomendação"], linhas, (11, 25, 21, 15, 28))
+        nomes = ["ID", "Achado", "Ativo", "Severidade", "Certeza", "Recomendação"]
+        d.tabela(nomes, linhas, (10, 20, 17, 14, 15, 24))
     else:
         d.paragrafo("Nenhum achado.")
+    if fora := inv_.descartados(inv):
+        d.titulo("Não se aplica", 2)
+        d.paragrafo("Apareceu nos resultados, mas quem fez a investigação marcou que não se aplica.")
+        d.tabela(["Achado", "Ativo"], [(a.titulo, _ativo(a)) for a in fora], (60, 40))
     if inv.anterior:
         _comparacao(d, inv)
+    if usadas := {a.certeza.nivel for a in achados}:
+        d.titulo("O que cada certeza quer dizer", 2)
+        linhas = [(certeza.NOMES[n], texto) for n, texto in certeza.SIGNIFICADOS.items() if n in usadas]
+        d.tabela(["Certeza", "Significado"], linhas, (18, 82))
     d.titulo("Critério de severidade", 2)
     criterios = [(Severidade(n), criterio) for n, (_, _, criterio) in SEVERIDADES.items()]
     d.tabela(["Nível", "Significado"], criterios, (18, 82))
@@ -471,8 +509,10 @@ def _detalhes(d, inv, achados):
             ("Ativo", _ativo(a)),
             ("Descrição", a.descricao),
             ("Risco", a.risco),
-            ("Situação", a.certeza),
+            ("Certeza", f"{a.certeza.nome}. {a.situacao}"),
         ]
+        if a.certeza.confirmar:
+            campos.append(("Como confirmar", f"{a.certeza.confirmar} {a.certeza.comando}".strip()))
         if a.prova:
             legenda = f"Resultado {numero}, às {a.item.hora:%H:%M}: {a.item.comando}"
             campos.append(("Evidência", Evidencia("\n".join(a.prova), legenda)))
@@ -661,7 +701,7 @@ def montar(inv, formato):
     d.capa(
         inv.nome,
         [
-            ("Alvo", inv.alvo or _juntar(list(_alvos(inv))[:4]) or "não informado"),
+            ("Alvo", _alvo_curto(inv) or "não informado"),
             ("Período", _periodo(inv)),
             ("Autorização", inv.autorizacao or "não informada"),
             ("Responsável", inv.responsavel or "não informado"),
